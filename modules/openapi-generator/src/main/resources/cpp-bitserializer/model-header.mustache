@@ -1,0 +1,72 @@
+{{>licenseInfo}}
+#pragma once
+
+{{#imports}}{{{import}}}
+{{/imports}}
+#include "bitserializer/key_value.h"
+{{#models}}
+{{#model}}
+{{#isEnum}}
+#include "bitserializer/conversion_detail/convert_enum.h"
+{{/isEnum}}
+
+namespace {{modelNamespace}}
+{
+	{{#isEnum}}
+	{{#description}}
+	// {{{.}}}
+	{{/description}}
+	enum class {{classname}}
+	{
+	{{#allowableValues.enumVars}}
+		{{{name}}}{{^-last}},{{/-last}}{{#-last}}{{/-last}}
+	{{/allowableValues.enumVars}}
+	};
+
+	// Register enum for BitSerializer
+	BITSERIALIZER_REGISTER_ENUM({{classname}}, {
+	{{#allowableValues.enumVars}}
+		{ {{classname}}::{{{name}}}, "{{{value}}}" }{{^-last}},{{/-last}}
+	{{/allowableValues.enumVars}}
+	})
+
+	// Declare stream operators for the enum
+	BITSERIALIZER_DECLARE_ENUM_STREAM_OPS({{classname}})
+	{{/isEnum}}
+	{{^isEnum}}
+	{{#description}}
+	// {{{.}}}
+	{{/description}}
+	struct {{classname}}{{#allParents}} : {{{.}}}{{^-last}}, {{/-last}}{{/allParents}}
+	{
+	{{#vars}}
+		{{#vendorExtensions.x-is-supported}}
+		{{#description}}
+		// {{{.}}}
+		{{/description}}
+		{{^required}}{{#isNullable}}std::optional<{{/isNullable}}{{/required}}{{{datatype}}}{{^required}}{{#isNullable}}>{{/isNullable}}{{/required}} {{{name}}}{{#defaultValue}} = {{{defaultValue}}}{{/defaultValue}};
+		{{/vendorExtensions.x-is-supported}}
+		{{^vendorExtensions.x-is-supported}}
+		// This property is commented out due to not supported type
+		// {{{datatype}}} {{{name}}}
+		{{/vendorExtensions.x-is-supported}}
+	{{/vars}}
+	};
+
+	template<typename TArchive>
+	void SerializeObject(TArchive& archive, {{classname}}& value)
+	{
+		using namespace BitSerializer;
+		{{#allParents}}
+		archive << BaseObject<{{{.}}}>(*this);
+		{{/allParents}}
+		{{#vars}}
+		{{#vendorExtensions.x-is-supported}}
+		archive << KeyValue("{{baseName}}", value.{{{name}}}{{#vendorExtensions.x-post-processors}}, {{{.}}}{{/vendorExtensions.x-post-processors}});
+		{{/vendorExtensions.x-is-supported}}
+		{{/vars}}
+	}
+	{{/isEnum}}
+}
+{{/model}}
+{{/models}}

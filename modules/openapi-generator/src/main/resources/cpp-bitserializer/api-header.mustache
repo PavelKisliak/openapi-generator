@@ -1,0 +1,98 @@
+{{>licenseInfo}}
+{{#operations}}
+#pragma once
+#include "bitserializer_client/iclient.h"
+#include <string>
+#include <optional>
+#include <memory>
+#include <future>
+#include <functional>
+#include <vector>
+
+{{#imports}}{{{import}}}
+{{/imports}}
+
+namespace {{apiNamespace}} {
+
+/// @brief Result wrapper for API operations
+template <typename T>
+using ApiResult = BitSerializer::Client::Result<T>;
+
+class {{classname}} {
+public:
+    /// @brief Constructs the API client
+    /// @param httpClient HTTP client implementation
+    /// @param baseUrl Base URL for the API (default: "{{{basePath}}}")
+    explicit {{classname}}(
+        std::unique_ptr<BitSerializer::Client::IClient> httpClient,
+        const std::string& baseUrl = "{{{basePath}}}");
+
+    /// @brief Destructor
+    virtual ~{{classname}}() = default;
+
+{{#operation}}
+    /// @brief {{{summary}}}
+    /// @details {{{notes}}}
+    {{#returnType}}
+    ApiResult<{{{.}}}> {{nickname}}(
+    {{/returnType}}
+    {{^returnType}}
+    ApiResult<bool> {{nickname}}(
+    {{/returnType}}
+    {{#allParams}}
+        {{#required}}
+        {{{dataType}}} {{{paramName}}}{{#hasMore}},{{/hasMore}}
+        {{/required}}
+        {{^required}}
+        std::optional<{{{dataType}}}> {{{paramName}}} = std::nullopt{{#hasMore}},{{/hasMore}}
+        {{/required}}
+    {{/allParams}}
+    ) noexcept;
+
+    /// @brief Asynchronous version of {{nickname}} with std::future
+    {{#returnType}}
+    std::future<ApiResult<{{{.}}}>> {{nickname}}Async(
+    {{/returnType}}
+    {{^returnType}}
+    std::future<ApiResult<bool>> {{nickname}}Async(
+    {{/returnType}}
+    {{#allParams}}
+        {{#required}}
+        {{{dataType}}} {{{paramName}}}{{#hasMore}},{{/hasMore}}
+        {{/required}}
+        {{^required}}
+        std::optional<{{{dataType}}}> {{{paramName}}} = std::nullopt{{#hasMore}},{{/hasMore}}
+        {{/required}}
+    {{/allParams}}
+    );
+
+    /// @brief Asynchronous version of {{nickname}} with callback
+    {{#returnType}}
+    void {{nickname}}WithCallback(
+    {{/returnType}}
+    {{^returnType}}
+    void {{nickname}}WithCallback(
+    {{/returnType}}
+    {{#allParams}}
+        {{#required}}
+        {{{dataType}}} {{{paramName}}},{{/required}}
+        {{^required}}
+        std::optional<{{{dataType}}}> {{{paramName}}} = std::nullopt,{{/required}}
+    {{/allParams}}
+        std::function<void({{#returnType}}ApiResult<{{{.}}}>{{/returnType}}{{^returnType}}ApiResult<bool>{{/returnType}})> callback);
+
+{{/operation}}
+
+private:
+    /// @brief Helper to build endpoint URL with path parameters
+    static std::string BuildEndpoint(const std::string& path{{#pathParams}}, const {{{dataType}}}& {{{paramName}}}{{/pathParams}});
+
+    /// @brief Helper to format headers as string
+    static std::string FormatHeaders(const std::vector<std::pair<std::string, std::string>>& headers);
+
+    std::unique_ptr<BitSerializer::Client::IClient> m_httpClient;
+    std::string m_baseUrl;
+};
+
+} // namespace {{apiNamespace}}
+{{/operations}}

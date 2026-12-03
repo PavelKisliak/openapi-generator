@@ -1,0 +1,181 @@
+{{>licenseInfo}}
+{{#operations}}
+#include "{{classname}}.hpp"
+#include "bitserializer/bit_serializer.h"
+{{#supportedFormats}}
+#include "bitserializer/{{archiveInclude}}.h"
+{{/supportedFormats}}
+#include "bitserializer/convert.h"
+
+namespace {{apiNamespace}} {
+
+{{classname}}::{{classname}}(
+    std::unique_ptr<BitSerializer::Client::IClient> httpClient,
+    const std::string& baseUrl)
+    : m_httpClient(std::move(httpClient))
+    , m_baseUrl(baseUrl)
+{
+    m_httpClient->SetBaseEndpoint(m_baseUrl);
+}
+
+{{#operation}}
+{{#returnType}}
+ApiResult<{{{.}}}> {{classname}}::{{nickname}}(
+{{/returnType}}
+{{^returnType}}
+ApiResult<bool> {{classname}}::{{nickname}}(
+{{/returnType}}
+{{#allParams}}
+    {{#required}}
+    {{{dataType}}} {{{paramName}}}{{#hasMore}},{{/hasMore}}
+    {{/required}}
+    {{^required}}
+    std::optional<{{{dataType}}}> {{{paramName}}}{{#hasMore}},{{/hasMore}}
+    {{/required}}
+{{/allParams}}
+) noexcept
+{
+    try {
+        BitSerializer::Client::Request request;
+        request.endpoint = BuildEndpoint("{{{path}}}"{{#pathParams}}, {{{paramName}}}{{/pathParams}});
+        request.operation = BitSerializer::Client::OperationType::{{{httpMethod}}};
+        
+        // Add query parameters
+        {{#queryParams}}
+        if ({{{paramName}}}.has_value()) {
+            request.headers.emplace_back("{{baseName}}", BitSerializer::Convert::ToString({{{paramName}}}.value()));
+        }
+        {{/queryParams}}
+        
+        // Add header parameters
+        {{#headerParams}}
+        if ({{{paramName}}}.has_value()) {
+            request.headers.emplace_back("{{baseName}}", BitSerializer::Convert::ToString({{{paramName}}}.value()));
+        }
+        {{/headerParams}}
+        
+        // Add body if present
+        {{#bodyParam}}
+        if ({{{paramName}}}.has_value()) {
+            {{#consumes}}
+            {{#isJson}}
+            request.body = BitSerializer::SaveObject<BitSerializer::Json::RapidJson::JsonArchive>({{{paramName}}}.value());
+            request.contentType = "application/json";
+            {{/isJson}}
+            {{#isXml}}
+            request.body = BitSerializer::SaveObject<BitSerializer::Xml::PugiXml::XmlArchive>({{{paramName}}}.value());
+            request.contentType = "application/xml";
+            {{/isXml}}
+            {{#isYaml}}
+            request.body = BitSerializer::SaveObject<BitSerializer::Yaml::RapidYaml::YamlArchive>({{{paramName}}}.value());
+            request.contentType = "application/x-yaml";
+            {{/isYaml}}
+            {{/consumes}}
+        }
+        {{/bodyParam}}
+        
+        // Execute request
+        auto response = m_httpClient->Execute(request);
+        
+        if (!response) {
+            return {std::nullopt, BitSerializer::Client::ErrorDetails(
+                0, 
+                "Request failed: no response"
+            )};
+        }
+        
+        // Check success status codes
+        {{#successStatusCodes}}
+        if (response->statusCode == {{{statusCode}}}) {
+            {{#returnType}}
+            auto result = BitSerializer::LoadObject<BitSerializer::Json::RapidJson::JsonArchive><{{{.}}}>(response->body.value_or(""));
+            return {result, std::nullopt};
+            {{/returnType}}
+            {{^returnType}}
+            return {true, std::nullopt};
+            {{/returnType}}
+        }
+        {{/successStatusCodes}}
+        
+        // Return error details with original HTTP status code and response body
+        return {std::nullopt, BitSerializer::Client::ErrorDetails(
+            response->statusCode,
+            response->body.value_or(""),
+            response->contentType.value_or(""),
+            FormatHeaders(response->headers)
+        )};
+    } catch (const std::exception& ex) {
+        return {std::nullopt, BitSerializer::Client::ErrorDetails(
+            0, 
+            std::string("Exception: ") + ex.what()
+        )};
+    }
+}
+
+{{#returnType}}
+std::future<ApiResult<{{{.}}}>> {{classname}}::{{nickname}}Async(
+{{/returnType}}
+{{^returnType}}
+std::future<ApiResult<bool>> {{classname}}::{{nickname}}Async(
+{{/returnType}}
+{{#allParams}}
+    {{#required}}
+    {{{dataType}}} {{{paramName}}}{{#hasMore}},{{/hasMore}}
+    {{/required}}
+    {{^required}}
+    std::optional<{{{dataType}}}> {{{paramName}}}{{#hasMore}},{{/hasMore}}
+    {{/required}}
+{{/allParams}}
+)
+{
+    return std::async(std::launch::async, [this{{#allParams}}, {{{paramName}}}{{/allParams}}]() {
+        return {{nickname}}({{#allParams}}{{{paramName}}}{{#hasMore}}, {{/hasMore}}{{/allParams}});
+    });
+}
+
+{{#returnType}}
+void {{classname}}::{{nickname}}WithCallback(
+{{/returnType}}
+{{^returnType}}
+void {{classname}}::{{nickname}}WithCallback(
+{{/returnType}}
+{{#allParams}}
+    {{#required}}
+    {{{dataType}}} {{{paramName}}},{{/required}}
+    {{^required}}
+    std::optional<{{{dataType}}}> {{{paramName}}},{{/required}}
+{{/allParams}}
+    std::function<void({{#returnType}}ApiResult<{{{.}}}>{{/returnType}}{{^returnType}}ApiResult<bool>{{/returnType}})> callback)
+{
+    std::thread([this{{#allParams}}, {{{paramName}}}{{/allParams}}, callback = std::move(callback)]() mutable {
+        auto result = {{nickname}}({{#allParams}}{{{paramName}}}{{#hasMore}}, {{/hasMore}}{{/allParams}});
+        callback(result);
+    }).detach();
+}
+
+{{/operation}}
+
+std::string {{classname}}::BuildEndpoint(const std::string& path{{#pathParams}}, const {{{dataType}}}& {{{paramName}}}{{/pathParams}})
+{
+    std::string endpoint = path;
+    {{#pathParams}}
+    // Replace {paramName} with actual value
+    size_t pos = endpoint.find("{{{baseName}}}");
+    if (pos != std::string::npos) {
+        endpoint.replace(pos, std::string("{{{baseName}}}").length(), BitSerializer::Convert::ToString({{{paramName}}}));
+    }
+    {{/pathParams}}
+    return endpoint;
+}
+
+std::string {{classname}}::FormatHeaders(const std::vector<std::pair<std::string, std::string>>& headers)
+{
+    std::string result;
+    for (const auto& [name, value] : headers) {
+        result += name + ": " + value + "\n";
+    }
+    return result;
+}
+
+} // namespace {{apiNamespace}}
+{{/operations}}
