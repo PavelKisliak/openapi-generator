@@ -255,12 +255,9 @@ public abstract class CppBitSerializerModelCodegen extends AbstractCppCodegen {
                     }
                 }
 
-                if (codegenModel.parent != null) {
-                    modelIncludes.add(toModelImport(codegenModel.parent));
-                }
-                if (codegenModel.interfaces != null) {
-                    for (String iface : codegenModel.interfaces) {
-                        modelIncludes.add(toModelImport(iface));
+                if (codegenModel.allParents != null) {
+                    for (String parent : codegenModel.allParents) {
+                        modelIncludes.add(toModelImport(parent));
                     }
                 }
 
