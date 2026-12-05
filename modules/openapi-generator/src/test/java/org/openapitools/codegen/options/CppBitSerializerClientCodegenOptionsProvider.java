@@ -8,7 +8,7 @@ import com.google.common.collect.ImmutableMap;
 import java.util.Map;
 
 public class CppBitSerializerClientCodegenOptionsProvider implements OptionsProvider {
-    public static final String PROJECT_NAME_VALUE = "OpenAPI";
+    public static final String PACKAGE_NAME_VALUE = "CppBitSerializerOpenAPIClient";
 
     @Override
     public String getLanguage() {
@@ -19,7 +19,13 @@ public class CppBitSerializerClientCodegenOptionsProvider implements OptionsProv
     public Map<String, String> createOptions() {
         ImmutableMap.Builder<String, String> builder = new ImmutableMap.Builder<String, String>();
         return builder
-                .put(CppBitSerializerClientCodegen.PROJECT_NAME, PROJECT_NAME_VALUE)
+                .put(CodegenConstants.MODEL_PACKAGE, "models")
+                .put(CodegenConstants.API_PACKAGE, "apis")
+                .put("reservedWordPrefix", "r_")
+                .put("variableNameFirstCharacterUppercase", "false")
+                .put(CppBitSerializerClientCodegen.OPTIONAL_STRATEGY,
+                        CppBitSerializerClientCodegen.OPTIONAL_STRATEGY_NO_DEFAULT)
+                .put(CodegenConstants.PACKAGE_NAME, PACKAGE_NAME_VALUE)
                 .build();
     }
 
@@ -28,4 +34,3 @@ public class CppBitSerializerClientCodegenOptionsProvider implements OptionsProv
         return false;
     }
 }
-

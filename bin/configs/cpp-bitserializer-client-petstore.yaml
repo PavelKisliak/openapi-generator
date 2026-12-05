@@ -6,3 +6,4 @@ globalProperties:
   supportingFiles: ""
 additionalProperties:
   hideGenerationTimestamp: "true"
+  packageName: CppBitSerializerPetstoreClient

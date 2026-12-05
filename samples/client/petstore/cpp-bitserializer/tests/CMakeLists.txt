@@ -2,7 +2,7 @@ add_executable(model_roundtrip_test model_roundtrip_test.cpp)
 
 target_link_libraries(model_roundtrip_test
     PRIVATE
-        models
+        CppBitSerializerPetstoreClient::models
         BitSerializer::json-archive
 )
 
