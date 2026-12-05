@@ -1,6 +1,8 @@
 generatorName: cpp-bitserializer
-outputDir: samples/client/petstore/cpp/bitserializer
+outputDir: samples/client/petstore/cpp-bitserializer/generated
 inputSpec: modules/openapi-generator/src/test/resources/3_0/petstore.yaml
-templateDir: modules/openapi-generator/src/main/resources/cpp-bitserializer
+globalProperties:
+  models: ""
+  supportingFiles: ""
 additionalProperties:
   hideGenerationTimestamp: "true"

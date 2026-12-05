@@ -1,25 +1,27 @@
 package org.openapitools.codegen.languages;
 
-import io.swagger.v3.oas.models.media.ArraySchema;
 import io.swagger.v3.oas.models.media.Schema;
-import org.openapitools.codegen.*;
-import io.swagger.models.properties.ArrayProperty;
-import io.swagger.models.properties.MapProperty;
-import io.swagger.models.properties.Property;
-import io.swagger.models.parameters.Parameter;
-
-import java.io.File;
-import java.util.*;
-
 import org.apache.commons.lang3.StringUtils;
-
+import org.openapitools.codegen.*;
+import org.openapitools.codegen.model.ModelMap;
 import org.openapitools.codegen.model.ModelsMap;
+import org.openapitools.codegen.utils.CamelizeOption;
 import org.openapitools.codegen.utils.ModelUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.File;
+import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
 public class CppBitSerializerClientCodegen extends AbstractCppCodegen implements CodegenConfig {
     public static final String PROJECT_NAME = "projectName";
+    public static final String OPTIONAL_STRATEGY = "optionalStrategy";
+    public static final String OPTIONAL_STRATEGY_NO_DEFAULT = "noDefault";
+
+    private static final String BIT_SERIALIZER_UMBRELLA = "#include \"bitserializer/bit_serializer.h\"";
+    private static final String BIT_SERIALIZER_ENUM = "#include \"bitserializer/conversion_detail/convert_enum.h\"";
 
     private final Logger LOGGER = LoggerFactory.getLogger(CppBitSerializerClientCodegen.class);
 
@@ -49,6 +51,15 @@ public class CppBitSerializerClientCodegen extends AbstractCppCodegen implements
         supportsInheritance = true;
         supportsMultipleInheritance = true;
 
+        // Public struct fields use lowerCamelCase instead of the AbstractCppCodegen default.
+        variableNameFirstCharacterUppercase = false;
+        addOption(VARIABLE_NAME_FIRST_CHARACTER_UPPERCASE_OPTION,
+                VARIABLE_NAME_FIRST_CHARACTER_UPPERCASE_DESC,
+                Boolean.toString(variableNameFirstCharacterUppercase));
+        addOption(OPTIONAL_STRATEGY,
+                "Strategy for non-required fields without a default value: noDefault",
+                OPTIONAL_STRATEGY_NO_DEFAULT);
+
         // Built-in C++ types (only which do not require headers)
         languageSpecificPrimitives = new HashSet<>(Arrays.asList("bool", "char", "short", "int", "long", "float", "double"));
 
@@ -73,26 +84,24 @@ public class CppBitSerializerClientCodegen extends AbstractCppCodegen implements
         typeMapping.put("UUID", "std::string");
         typeMapping.put("URI", "std::string");
 
+        importMapping.put("int8_t", "#include <cstdint>");
+        importMapping.put("uint8_t", "#include <cstdint>");
+        importMapping.put("int16_t", "#include <cstdint>");
+        importMapping.put("uint16_t", "#include <cstdint>");
         importMapping.put("int32_t", "#include <cstdint>");
+        importMapping.put("uint32_t", "#include <cstdint>");
         importMapping.put("int64_t", "#include <cstdint>");
+        importMapping.put("uint64_t", "#include <cstdint>");
+        importMapping.put("std::string", "#include <string>");
         importMapping.put("std::vector", "#include <vector>");
         importMapping.put("std::map", "#include <map>");
         importMapping.put("std::set", "#include <set>");
-        importMapping.put("std::string", "#include <string>");
+        importMapping.put("std::optional", "#include <optional>");
+        importMapping.put("std::shared_ptr", "#include <memory>");
+        importMapping.put("std::unique_ptr", "#include <memory>");
+        importMapping.put("std::variant", "#include <variant>");
         importMapping.put("std::chrono::system_clock::time_point", "#include <chrono>");
     }
-
-//    @Override
-//    public String apiFileFolder() {
-        // Генерируем в include/<serviceName>/api/
-//        return outputFolder + "/include/" + apiPackage().replace('.', '/');
-//    }
-
-//    @Override
-//    public String modelFileFolder() {
-        // Генерируем в include/<serviceName>/models/
-//        return outputFolder + "/include/" + modelPackage().replace('.', '/');
-//    }
 
     private String serviceName = "service";
 
@@ -100,33 +109,25 @@ public class CppBitSerializerClientCodegen extends AbstractCppCodegen implements
     public void processOpts() {
         super.processOpts();
 
-        // Получаем имя сервиса из спецификации
+        String optionalStrategy = additionalProperties.containsKey(OPTIONAL_STRATEGY)
+                ? additionalProperties.get(OPTIONAL_STRATEGY).toString()
+                : OPTIONAL_STRATEGY_NO_DEFAULT;
+        if (!OPTIONAL_STRATEGY_NO_DEFAULT.equals(optionalStrategy)) {
+            throw new IllegalArgumentException("Unsupported value of '" + OPTIONAL_STRATEGY + "': "
+                    + optionalStrategy + ". Supported value: " + OPTIONAL_STRATEGY_NO_DEFAULT);
+        }
+        additionalProperties.put(OPTIONAL_STRATEGY, optionalStrategy);
+
         if (openAPI != null && openAPI.getInfo() != null && openAPI.getInfo().getTitle() != null) {
             serviceName = sanitizeName(openAPI.getInfo().getTitle());
         }
 
-        // Устанавливаем пакеты БЕЗ префикса "include/"
-  //      setModelPackage(serviceName + "/models");
-//        setApiPackage(serviceName + "/api");
-
-        //additionalProperties.put("modelNamespace", modelPackage.replaceAll("\\.", "::").replace("/", "::"));
-        //additionalProperties.put("apiNamespace", apiPackage.replaceAll("\\.", "::").replace("/", "::"));
         additionalProperties.put("modelNamespace", modelPackage.replaceAll("\\.", "::"));
         additionalProperties.put("apiNamespace", apiPackage.replaceAll("\\.", "::"));
-
-        // Добавляем контекст для шаблонов
         additionalProperties.put("serviceName", serviceName);
-
-        // CMakeLists для моделей (в директории исходников)
-        //supportingFiles.add(new SupportingFile(
-        //        "cmake/models-cmakelists.mustache",
-        //        "src/" + serviceName + "/models",
-        //        "CMakeLists.txt"
-        //));
 
         supportingFiles.add(new SupportingFile("CMakeLists.txt.mustache", "", "CMakeLists.txt"));
 
-        // Определяем, что генерируется
         boolean hasModels = openAPI != null && openAPI.getComponents() != null
                 && openAPI.getComponents().getSchemas() != null
                 && !openAPI.getComponents().getSchemas().isEmpty();
@@ -134,9 +135,28 @@ public class CppBitSerializerClientCodegen extends AbstractCppCodegen implements
         boolean hasApis = openAPI != null && openAPI.getPaths() != null
                 && !openAPI.getPaths().isEmpty();
 
-        // Добавляем в контекст шаблонов
         additionalProperties.put("hasModels", hasModels);
         additionalProperties.put("hasApis", hasApis);
+    }
+
+    @Override
+    public String toVarName(String name) {
+        if (nameMapping.containsKey(name)) {
+            return nameMapping.get(name);
+        }
+        if (isReservedWord(name) || name.matches("^\\d.*")) {
+            return escapeReservedWord(name);
+        }
+        String result = org.openapitools.codegen.utils.StringUtils.camelize(name, CamelizeOption.LOWERCASE_FIRST_LETTER);
+        if (isReservedWord(result) || result.matches("^\\d.*")) {
+            result = escapeReservedWord(result);
+        }
+        return sanitizeName(result);
+    }
+
+    @Override
+    public String toEnumDefaultValue(String value, String datatype) {
+        return datatype + "::" + value;
     }
 
     /**
@@ -156,7 +176,8 @@ public class CppBitSerializerClientCodegen extends AbstractCppCodegen implements
                 return toModelName(type);
             }
         } else {
-            LOGGER.warn("Unsupported type '{}' in field `{}`", openAPIType, p.getName());
+            // Model references and other non-primitive types have no mapping entry.
+            LOGGER.debug("Type '{}' is treated as a model reference in field `{}`", openAPIType, p.getName());
             type = openAPIType;
         }
         return toModelName(type);
@@ -184,7 +205,7 @@ public class CppBitSerializerClientCodegen extends AbstractCppCodegen implements
             return importMapping.get(name);
         }
 
-        String folder = modelPackage().replace("::", File.separator);
+        String folder = modelPackage().replace('.', '/');
         if (!folder.isEmpty()) {
             folder += "/";
         }
@@ -194,106 +215,227 @@ public class CppBitSerializerClientCodegen extends AbstractCppCodegen implements
 
     @Override
     public String toDefaultValue(Schema p) {
-//        return formatNumericLiteral(p.getType(), p.getDefault());
-
-
-        var defaultVal = p.getDefault();
-        if (defaultVal != null)
-        {
-            if (ModelUtils.isBooleanSchema(p)) {
-                return p.getDefault().toString();
-            }
-            else if (ModelUtils.isShortSchema(p)) {
-                return defaultVal + (ModelUtils.isUnsignedIntegerSchema(p) ? "U" : "");
-            }
-            else if (ModelUtils.isLongSchema(p)) {
-                return defaultVal + (ModelUtils.isUnsignedLongSchema(p) ? "ULL" : "LL");
-            }
-            else if (ModelUtils.isNumberSchema(p)) {
-                String defaultStr = p.getDefault().toString();
-                if (ModelUtils.isFloatSchema(p)) {
-                    return defaultVal + (defaultStr.indexOf('.') < 0 ? ".f" : "f");
-                }
-                return defaultStr;
-            }
-            else if (ModelUtils.isStringSchema(p)) {
-                return "\"" + defaultVal + "\"";
-            }
-            else if (ModelUtils.isDateSchema(p)) {
-                return "std::chrono::system_clock::time_point()";
-            }
-            else if (ModelUtils.isDateTimeSchema(p)) {
-                return "std::chrono::system_clock::time_point()";
-            }
-            else if (ModelUtils.isEnumSchema(p)) {
-                return ModelUtils.getType(p) + "::" + p.getDefault().toString();
-            }
-
-            LOGGER.warn("Skip setting default value for type '{}' ", ModelUtils.getType(p));
+        Object defaultVal = p.getDefault();
+        if (defaultVal == null) {
+            return null;
         }
-        // Return `null` if the default value is not set or type is unknown
+
+        if (ModelUtils.isBooleanSchema(p)) {
+            return defaultVal.toString();
+        }
+        if (ModelUtils.isIntegerSchema(p) || ModelUtils.isNumberSchema(p)) {
+            return formatNumericLiteral(getSchemaType(p), defaultVal);
+        }
+        if (ModelUtils.isStringSchema(p)) {
+            return "\"" + escapeText(defaultVal.toString()) + "\"";
+        }
+        if (ModelUtils.isDateSchema(p) || ModelUtils.isDateTimeSchema(p)) {
+            return "std::chrono::system_clock::time_point()";
+        }
+
+        LOGGER.warn("Skip setting default value for type '{}'", ModelUtils.getType(p));
         return null;
     }
 
     @Override
     public Map<String, ModelsMap> postProcessAllModels(Map<String, ModelsMap> allModels) {
         allModels = super.postProcessAllModels(allModels);
+
+        Set<String> allModelNames = new HashSet<>();
         for (ModelsMap modelMap : allModels.values()) {
-            for (var model : modelMap.getModels()) {
-                CodegenModel codegenModel = model.getModel();
-                for (CodegenProperty var : codegenModel.vars) {
-                    boolean isSupported = !var.isAnyType && !var.isFreeFormObject;
-                    if (!isSupported) {
-                        LOGGER.warn("Skip property `{}` due to not supported type '{}'", var.getName(), var.getDataType());
-                    }
-                    var.vendorExtensions.put("x-is-supported", isSupported);
-                    var.vendorExtensions.put("x-post-processors", getValidatorsAndRefiners(var));
-                }
+            for (ModelMap modelEntry : modelMap.getModels()) {
+                allModelNames.add(modelEntry.getModel().classname);
             }
         }
 
-        //System.out.println("DEBUG MODELS: " + io.swagger.v3.core.util.Json.pretty(allModels));
+        for (ModelsMap modelMap : allModels.values()) {
+            for (ModelMap modelEntry : modelMap.getModels()) {
+                CodegenModel codegenModel = modelEntry.getModel();
+
+                SortedSet<String> systemIncludes = new TreeSet<>();
+                SortedSet<String> bitSerializerIncludes = new TreeSet<>();
+                SortedSet<String> modelIncludes = new TreeSet<>();
+
+                boolean usesEnum = codegenModel.isEnum;
+
+                if (codegenModel.vars != null) {
+                    for (CodegenProperty var : codegenModel.vars) {
+                        boolean isSupported = !var.isAnyType && !var.isFreeFormObject;
+                        var.vendorExtensions.put("x-is-supported", isSupported);
+                        if (!isSupported) {
+                            LOGGER.warn("Skip property `{}` due to not supported type '{}'", var.getName(), var.getDataType());
+                            continue;
+                        }
+
+                        applyOptionalPolicy(var);
+
+                        String fieldType = (String) var.vendorExtensions.get("x-cpp-field-type");
+                        collectTypeIncludes(fieldType, allModelNames, codegenModel.classname,
+                                systemIncludes, bitSerializerIncludes, modelIncludes);
+
+                        if (var.isEnum) {
+                            usesEnum = true;
+                        }
+
+                        var.vendorExtensions.put("x-cpp-validators", getValidatorsAndRefiners(var));
+                    }
+                }
+
+                if (codegenModel.parent != null) {
+                    modelIncludes.add(toModelImport(codegenModel.parent));
+                }
+                if (codegenModel.interfaces != null) {
+                    for (String iface : codegenModel.interfaces) {
+                        modelIncludes.add(toModelImport(iface));
+                    }
+                }
+
+                // Every generated model may contain KeyValue()/Validate() calls and a
+                // `using namespace BitSerializer;` directive, so the umbrella header is always needed.
+                bitSerializerIncludes.add(BIT_SERIALIZER_UMBRELLA);
+                if (usesEnum) {
+                    bitSerializerIncludes.add(BIT_SERIALIZER_ENUM);
+                }
+
+                Set<String> imports = new LinkedHashSet<>();
+                imports.addAll(systemIncludes);
+                imports.addAll(bitSerializerIncludes);
+                imports.addAll(modelIncludes);
+                codegenModel.imports = imports;
+            }
+        }
+
         return allModels;
+    }
+
+    /**
+     * Applies the nullable/optional policy from the design document:
+     * <ul>
+     *     <li>required and not nullable -> T (value-initialized)</li>
+     *     <li>not required with a default -> T with the default, Refine::Fallback</li>
+     *     <li>not required without a default -> std::optional, key omitted when empty</li>
+     *     <li>nullable -> std::optional regardless of required</li>
+     * </ul>
+     */
+    private void applyOptionalPolicy(CodegenProperty var) {
+        boolean required = Boolean.TRUE.equals(var.required);
+        boolean nullable = Boolean.TRUE.equals(var.isNullable);
+        boolean hasDefault = var.defaultValue != null;
+
+        String rawType = var.datatypeWithEnum != null ? var.datatypeWithEnum : var.dataType;
+        boolean useOptional = nullable || (!required && !hasDefault);
+        boolean omitIfNull = !required && !nullable && !hasDefault;
+
+        String fieldType = useOptional ? "std::optional<" + rawType + ">" : rawType;
+        var.vendorExtensions.put("x-cpp-field-type", fieldType);
+        var.vendorExtensions.put("x-cpp-omit-if-null", omitIfNull);
+
+        String initializer;
+        if (useOptional) {
+            initializer = "";
+        } else if (hasDefault) {
+            initializer = " = " + var.defaultValue;
+        } else {
+            initializer = "{}";
+        }
+        var.vendorExtensions.put("x-cpp-initializer", initializer);
+        var.vendorExtensions.put("x-cpp-inline-enum", var.isEnum);
+        var.vendorExtensions.put("x-cpp-enum-name", var.enumName);
+    }
+
+    private void collectTypeIncludes(String type, Set<String> allModelNames, String selfName,
+                                     Set<String> systemIncludes, Set<String> bitSerializerIncludes,
+                                     Set<String> modelIncludes) {
+        if (StringUtils.isEmpty(type)) {
+            return;
+        }
+
+        if (type.contains("std::optional")) {
+            systemIncludes.add("#include <optional>");
+            bitSerializerIncludes.add("#include \"bitserializer/types/std/optional.h\"");
+        }
+        if (type.contains("std::vector")) {
+            systemIncludes.add("#include <vector>");
+            bitSerializerIncludes.add("#include \"bitserializer/types/std/vector.h\"");
+        }
+        if (type.contains("std::map")) {
+            systemIncludes.add("#include <map>");
+            bitSerializerIncludes.add("#include \"bitserializer/types/std/map.h\"");
+        }
+        if (type.contains("std::set")) {
+            systemIncludes.add("#include <set>");
+            bitSerializerIncludes.add("#include \"bitserializer/types/std/set.h\"");
+        }
+        if (type.contains("std::chrono")) {
+            systemIncludes.add("#include <chrono>");
+            bitSerializerIncludes.add("#include \"bitserializer/types/std/chrono.h\"");
+        }
+        if (type.contains("std::shared_ptr") || type.contains("std::unique_ptr")) {
+            systemIncludes.add("#include <memory>");
+            bitSerializerIncludes.add("#include \"bitserializer/types/std/memory.h\"");
+        }
+        if (type.contains("std::variant")) {
+            systemIncludes.add("#include <variant>");
+            bitSerializerIncludes.add("#include \"bitserializer/types/std/variant.h\"");
+        }
+        if (type.contains("std::string")) {
+            systemIncludes.add("#include <string>");
+        }
+        if (type.matches(".*\\b(u?int(8|16|32|64)_t)\\b.*")) {
+            systemIncludes.add("#include <cstdint>");
+        }
+
+        for (String modelName : allModelNames) {
+            if (modelName.equals(selfName)) {
+                continue;
+            }
+            Matcher matcher = Pattern.compile("\\b" + Pattern.quote(modelName) + "\\b").matcher(type);
+            if (matcher.find()) {
+                modelIncludes.add(toModelImport(modelName));
+            }
+        }
     }
 
     private String getValidatorsAndRefiners(CodegenProperty property) {
         List<String> validatorsRefiners = new ArrayList<>();
 
-        if (property.required) {
-            validatorsRefiners.add("Required()");
-        }
-        else if (property.defaultValue != null) {
-            validatorsRefiners.add("Fallback(" + property.defaultValue + ")");
+        boolean required = Boolean.TRUE.equals(property.required);
+        boolean nullable = Boolean.TRUE.equals(property.isNullable);
+
+        if (required && !nullable) {
+            validatorsRefiners.add("Validate::Required()");
+        } else if (!required && property.defaultValue != null) {
+            validatorsRefiners.add("Refine::Fallback(" + property.defaultValue + ")");
         }
 
         if (property.minimum != null) {
-            //String threshold = property.minimum;
             String threshold = formatNumericLiteral(property.dataType, property.minimum);
-            validatorsRefiners.add(String.format(Locale.ENGLISH, property.exclusiveMinimum ? "GreaterThan(%s)" : "GreaterThanOrEqual(%s)", threshold));
+            validatorsRefiners.add(String.format(Locale.ENGLISH,
+                    property.exclusiveMinimum ? "Validate::GreaterThan(%s)" : "Validate::GreaterThanOrEqual(%s)", threshold));
         }
         if (property.maximum != null) {
-            //String threshold = property.maximum;
             String threshold = formatNumericLiteral(property.dataType, property.maximum);
-            validatorsRefiners.add(String.format(Locale.ENGLISH, property.exclusiveMaximum ? "LessThan(%s)" : "LessThanOrEqual(%s)", threshold));
+            validatorsRefiners.add(String.format(Locale.ENGLISH,
+                    property.exclusiveMaximum ? "Validate::LessThan(%s)" : "Validate::LessThanOrEqual(%s)", threshold));
         }
 
         if (property.getMultipleOf() != null) {
-            validatorsRefiners.add(String.format(Locale.ENGLISH, "MultipleOf(%s)", property.getMultipleOf()));
+            validatorsRefiners.add(String.format(Locale.ENGLISH, "Validate::MultipleOf(%s)", property.getMultipleOf()));
         }
 
         if (property.minItems != null) {
-            validatorsRefiners.add(String.format(Locale.ENGLISH, "MinSize(%s)", property.minItems));
+            validatorsRefiners.add(String.format(Locale.ENGLISH, "Validate::MinSize(%s)", property.minItems));
         }
         if (property.maxItems != null) {
-            validatorsRefiners.add(String.format(Locale.ENGLISH, "MaxSize(%s)", property.maxItems));
+            validatorsRefiners.add(String.format(Locale.ENGLISH, "Validate::MaxSize(%s)", property.maxItems));
         }
 
         if (property.isEmail) {
-            validatorsRefiners.add("Email()");
+            validatorsRefiners.add("Validate::Email()");
         }
 
         if (property.isUuid) {
-            validatorsRefiners.add("Uuid()");
+            validatorsRefiners.add("Validate::Uuid()");
         }
 
         return validatorsRefiners.isEmpty() ? null : String.join(", ", validatorsRefiners);
@@ -311,11 +453,9 @@ public class CppBitSerializerClientCodegen extends AbstractCppCodegen implements
             return "";
         }
 
-        // Convert to string representation without scientific notation when possible
         String valueStr;
         if (value instanceof Double || value instanceof Float) {
             double d = ((Number) value).doubleValue();
-            // Avoid scientific notation for reasonable values
             if (Math.abs(d) < 1e7 && Math.abs(d) > 1e-4) {
                 valueStr = String.format(Locale.ENGLISH, "%.10f", d).replaceAll("0*$", "").replaceAll("\\.$", "");
             } else {
@@ -325,7 +465,6 @@ public class CppBitSerializerClientCodegen extends AbstractCppCodegen implements
             valueStr = value.toString();
         }
 
-        // Apply appropriate suffix based on target C++ type
         if ("uint64_t".equals(dataType)) {
             return valueStr + "ULL";
         } else if ("int64_t".equals(dataType)) {
@@ -335,25 +474,12 @@ public class CppBitSerializerClientCodegen extends AbstractCppCodegen implements
         } else if ("float".equals(dataType)) {
             return valueStr + "f";
         } else if ("double".equals(dataType)) {
-            // Ensure it's treated as double, not float
             if (!valueStr.contains(".") && !valueStr.toLowerCase(Locale.ENGLISH).contains("e")) {
                 return valueStr + ".0";
             }
             return valueStr;
-        } else if ("long".equals(dataType)) {
-            // Handle long type (platform-dependent, but typically 32-bit on Windows, 64-bit on Linux)
-            try {
-                long val = ((Number) value).longValue();
-                if (val > Integer.MAX_VALUE || val < Integer.MIN_VALUE) {
-                    return valueStr + "LL";
-                }
-            } catch (NumberFormatException | ClassCastException e) {
-                // Keep original if conversion fails
-            }
-            return valueStr;
         }
 
-        // For int, short, char, bool, etc. - no suffix needed
         return valueStr;
     }
 }

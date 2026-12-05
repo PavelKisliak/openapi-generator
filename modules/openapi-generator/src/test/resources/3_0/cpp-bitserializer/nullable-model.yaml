@@ -1,0 +1,30 @@
+openapi: 3.0.3
+info:
+  title: Nullable model
+  version: 1.0.0
+paths: {}
+components:
+  schemas:
+    Example:
+      type: object
+      required:
+        - requiredValue
+        - requiredNullable
+        - requiredWithDefault
+      properties:
+        requiredValue:
+          type: string
+        requiredNullable:
+          type: string
+          nullable: true
+        requiredWithDefault:
+          type: integer
+          default: 7
+        optionalValue:
+          type: string
+        optionalNullable:
+          type: string
+          nullable: true
+        optionalWithDefault:
+          type: integer
+          default: 42

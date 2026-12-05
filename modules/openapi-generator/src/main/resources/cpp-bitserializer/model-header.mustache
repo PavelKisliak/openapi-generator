@@ -1,25 +1,21 @@
 {{>licenseInfo}}
 #pragma once
 
-{{#imports}}{{{import}}}
-{{/imports}}
-#include "bitserializer/key_value.h"
 {{#models}}
 {{#model}}
-{{#isEnum}}
-#include "bitserializer/conversion_detail/convert_enum.h"
-{{/isEnum}}
+{{#imports}}{{{this}}}
+{{/imports}}
 
 namespace {{modelNamespace}}
 {
-	{{#isEnum}}
-	{{#description}}
+{{#isEnum}}
+{{#description}}
 	// {{{.}}}
-	{{/description}}
+{{/description}}
 	enum class {{classname}}
 	{
 	{{#allowableValues.enumVars}}
-		{{{name}}}{{^-last}},{{/-last}}{{#-last}}{{/-last}}
+		{{{name}}}{{^-last}},{{/-last}}
 	{{/allowableValues.enumVars}}
 	};
 
@@ -32,24 +28,34 @@ namespace {{modelNamespace}}
 
 	// Declare stream operators for the enum
 	BITSERIALIZER_DECLARE_ENUM_STREAM_OPS({{classname}})
-	{{/isEnum}}
-	{{^isEnum}}
-	{{#description}}
+{{/isEnum}}
+{{^isEnum}}
+{{#description}}
 	// {{{.}}}
-	{{/description}}
+{{/description}}
 	struct {{classname}}{{#allParents}} : {{{.}}}{{^-last}}, {{/-last}}{{/allParents}}
 	{
 	{{#vars}}
-		{{#vendorExtensions.x-is-supported}}
-		{{#description}}
+	{{#vendorExtensions.x-cpp-inline-enum}}
+		enum class {{enumName}}
+		{
+		{{#allowableValues.enumVars}}
+			{{{name}}}{{^-last}},{{/-last}}
+		{{/allowableValues.enumVars}}
+		};
+	{{/vendorExtensions.x-cpp-inline-enum}}
+	{{/vars}}
+	{{#vars}}
+	{{#vendorExtensions.x-is-supported}}
+	{{#description}}
 		// {{{.}}}
-		{{/description}}
-		{{^required}}{{#isNullable}}std::optional<{{/isNullable}}{{/required}}{{{datatype}}}{{^required}}{{#isNullable}}>{{/isNullable}}{{/required}} {{{name}}}{{#defaultValue}} = {{{defaultValue}}}{{/defaultValue}};
-		{{/vendorExtensions.x-is-supported}}
-		{{^vendorExtensions.x-is-supported}}
+	{{/description}}
+		{{{vendorExtensions.x-cpp-field-type}}} {{{name}}}{{{vendorExtensions.x-cpp-initializer}}};
+	{{/vendorExtensions.x-is-supported}}
+	{{^vendorExtensions.x-is-supported}}
 		// This property is commented out due to not supported type
 		// {{{datatype}}} {{{name}}}
-		{{/vendorExtensions.x-is-supported}}
+	{{/vendorExtensions.x-is-supported}}
 	{{/vars}}
 	};
 
@@ -57,16 +63,29 @@ namespace {{modelNamespace}}
 	void SerializeObject(TArchive& archive, {{classname}}& value)
 	{
 		using namespace BitSerializer;
-		{{#allParents}}
-		archive << BaseObject<{{{.}}}>(*this);
-		{{/allParents}}
-		{{#vars}}
-		{{#vendorExtensions.x-is-supported}}
-		archive << KeyValue("{{baseName}}", value.{{{name}}}{{#vendorExtensions.x-post-processors}}, {{{.}}}{{/vendorExtensions.x-post-processors}});
-		{{/vendorExtensions.x-is-supported}}
-		{{/vars}}
+	{{#allParents}}
+		archive << BaseObject<{{{.}}}>(value);
+	{{/allParents}}
+	{{#vars}}
+	{{#vendorExtensions.x-is-supported}}
+		archive << KeyValue("{{baseName}}", {{#vendorExtensions.x-cpp-omit-if-null}}OmitIfNull(value.{{{name}}}){{/vendorExtensions.x-cpp-omit-if-null}}{{^vendorExtensions.x-cpp-omit-if-null}}value.{{{name}}}{{/vendorExtensions.x-cpp-omit-if-null}}{{#vendorExtensions.x-cpp-validators}}, {{{.}}}{{/vendorExtensions.x-cpp-validators}});
+	{{/vendorExtensions.x-is-supported}}
+	{{/vars}}
 	}
-	{{/isEnum}}
+
+	{{#vars}}
+	{{#vendorExtensions.x-cpp-inline-enum}}
+	namespace {
+		const bool registration_{{classname}}_{{enumName}} =
+			::BitSerializer::Convert::Detail::EnumRegistry<{{classname}}::{{enumName}}>::Register({
+			{{#allowableValues.enumVars}}
+				{ {{classname}}::{{enumName}}::{{{name}}}, "{{{value}}}" }{{^-last}},{{/-last}}
+			{{/allowableValues.enumVars}}
+			});
+	}
+	{{/vendorExtensions.x-cpp-inline-enum}}
+	{{/vars}}
+{{/isEnum}}
 }
 {{/model}}
 {{/models}}
